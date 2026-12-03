@@ -46,16 +46,6 @@ Optional: copy `.env.example` to `.env` before first startup to customize the po
 
 Quantities are stored in grams, milliliters or whole pieces, with kg/L conversions. Each expiration range uses the earliest date as a conservative cutoff. Forecasts simulate demand and scheduled deliveries without changing actual stock. Food safety still requires physical inspection; seeded shelf lives and historical usage are fictional. All supplier submissions are simulated. No AI API, real billing or live POS sync is included.
 
-## 15-minute demonstration
-
-1. **0–3 min:** Sign in as manager. Choose HighYaw in Settings and reset the shared demo data if rehearsals have changed it (type `RESET` to confirm). Show the dashboard and inventory batches. Chicken starts at 6 kg with a 5 kg threshold and 15 kg target.
-2. **3–5 min:** Open Menu & Recipes and show the 200 g chicken sandwich recipe. Open POS in another tab, add ten sandwiches and submit. Inventory drops to 4 kg. Dashboard updates on the next poll.
-3. **5–7 min:** Show Forecasts. Explain the seven completed days, six horizons, incoming delivery assumptions and projected shortages. The lettuce baseline before customer sales is 10 kg, 2 kg/day and two days until cutoff, producing 6 kg projected waste; current numbers can change after the sandwiches.
-4. **7–10 min:** In Order Requests, show the bulk draft with 11 kg chicken suggested (plus other eligible items). Edit if desired and approve simulated submission. Current stock does not increase yet.
-5. **10–12 min:** In Deliveries, open the incoming shipment and confirm actual quantities and verified expiration ranges/dates. Only receipt increases stock. Show delivery history.
-6. **12–13 min:** Open Daily Specials and activate an eligible salad special. The POS applies 10% off the base price, with no payment processing. Submit a salad order if desired.
-7. **13–14 min:** Sign in as employee in a separate private window and show restricted controls. Switch the manager's plan to LowYaw; data persists, automatic drafts are suspended and discounts end. Show calculated recommendations and the manual order recording form. Record an externally placed order with an expected arrival date/time; inventory remains unchanged until receipt.
-8. **14–15 min:** Refresh to show persistence and summarize the benefits and simulation limitations.
 
 ## Tests and verification
 
