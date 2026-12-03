@@ -1,0 +1,35 @@
+import React, { useState } from "react";
+import { api, useResource, useAction } from "../services/api.js";
+import { PageHeading, Panel, Button, Badge, Icon, Field, Modal, Feedback, Resource, Table } from "../components/ui.jsx";
+
+function RestaurantEditor({ restaurant, onClose }) {
+	const [form, setForm] = useState({ name: restaurant.name, shippingAddress: restaurant.shippingAddress });
+	const action = useAction();
+	return <Modal title="Restaurant details" onClose={onClose} busy={action.busy}><form onSubmit={async event => { event.preventDefault(); if (await action.run(() => api("/settings/restaurant", "PUT", form))) onClose(); }}><Field label="Restaurant name"><input required value={form.name} onChange={event => setForm({ ...form, name: event.target.value })}/></Field><Field label="Shipping address (demo)"><textarea required value={form.shippingAddress} onChange={event => setForm({ ...form, shippingAddress: event.target.value })}/></Field><Feedback action={action}/><div className="form-actions"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" disabled={action.busy}>Save</Button></div></form></Modal>;
+}
+function SupplierEditor({ supplier, onClose }) {
+	const [form, setForm] = useState({ supplierName: supplier?.supplierName || "", leadTimeDays: supplier?.leadTimeDays ?? 2 });
+	const action = useAction();
+	return <Modal title={supplier ? "Edit supplier" : "Add demo supplier"} onClose={onClose} busy={action.busy}><form onSubmit={async event => { event.preventDefault(); if (await action.run(() => api(supplier ? `/settings/suppliers/${supplier.supplierId}` : "/settings/suppliers", supplier ? "PUT" : "POST", form))) onClose(); }}><Field label="Supplier name"><input required value={form.supplierName} onChange={event => setForm({ ...form, supplierName: event.target.value })}/></Field><Field label="Expected lead time (days)"><input required type="number" min="0" max="30" step="1" value={form.leadTimeDays} onChange={event => setForm({ ...form, leadTimeDays: event.target.value })}/></Field><Feedback action={action}/><div className="form-actions"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" disabled={action.busy}>Save supplier</Button></div></form></Modal>;
+}
+export default function Settings({ session, refreshSession, navigate }) {
+	const resource = useResource("/settings");
+	const action = useAction();
+	const [editor, setEditor] = useState(null);
+	const [resetOpen, setResetOpen] = useState(false);
+	const [confirmation, setConfirmation] = useState("");
+	const activePlan = session.restaurant.subscriptionPlan;
+	async function changePlan(subscriptionPlan) {
+		await action.run(async () => {
+			await api("/settings/plan", "POST", { subscriptionPlan });
+			await refreshSession();
+		}, `Switched to ${subscriptionPlan}. Shared data retained.`);
+	}
+	return <><PageHeading eyebrow="MANAGER WORKSPACE" title="Settings" description="Configure your fictional restaurant, supplier information and classroom demonstration."/><Feedback action={action}/>
+		<Panel title="Subscription environment" description="Both plans share one SQLite database. Switching never resets inventory or orders."><div className="two-grid">{[{ name: "LowYaw", description: "Core tracking, forecasting, manual ordering and delivery management." }, { name: "HighYaw", description: "Everything in LowYaw, plus automatic bulk requests and 10% daily specials." }].map(plan => <article key={plan.name} className={`plan-option ${activePlan === plan.name ? "current-plan" : ""}`}><div className="section-row"><h3>{plan.name}</h3>{activePlan === plan.name && <Badge tone="good">Current plan</Badge>}</div><p>{plan.description}</p><Button variant={activePlan === plan.name ? "secondary" : "primary"} disabled={action.busy || activePlan === plan.name || !session.demoMode} onClick={() => changePlan(plan.name)}>{activePlan === plan.name ? "Selected" : `Switch to ${plan.name}`}</Button></article>)}</div><p className="hint">Downgrading suspends automatic drafts and deactivates discounts. Existing submitted orders can still be received. Upgrading does not reactivate old specials.</p></Panel>
+		<Resource resource={resource}>{data => <><Panel title="Restaurant profile" actions={<Button variant="secondary" onClick={() => setEditor({ restaurant: data.restaurant })}>Edit details</Button>}><div className="profile-grid"><div><small>Restaurant name</small><strong>{data.restaurant.name}</strong></div><div><small>Shipping address</small><strong>{data.restaurant.shippingAddress}</strong></div><div><small>Timezone</small><strong>{data.restaurant.timezone}</strong></div></div></Panel><Panel title="Suppliers" description="Fictional suppliers only. The lead time is used for shortage warnings and expected arrivals." actions={<Button variant="secondary" onClick={() => setEditor({ supplier: null })}><Icon name="plus" size={16}/> Add supplier</Button>}><Table headings={["Supplier", "Lead time", "Action"]}>{data.suppliers.map(supplier => <tr key={supplier.supplierId}><td>{supplier.supplierName}</td><td>{supplier.leadTimeDays} days</td><td><Button variant="ghost" onClick={() => setEditor({ supplier })}>Edit</Button></td></tr>)}</Table><p className="hint">Set each ingredient's supplier, threshold, target and shelf-life defaults in Inventory.</p><Button variant="secondary" onClick={() => navigate("/inventory")}>Ingredient settings</Button></Panel></>}</Resource>
+		<Panel title="Reset demonstration" description="Destructive action · Manager only" className="danger-panel"><p>Restore the original fictional restaurant inventory, recipes, historical demand, orders and deliveries, with dates relative to today. All changes to shared demo data will be erased. Your login accounts and current plan remain.</p><Button variant="danger" disabled={!session.demoMode} onClick={() => { setConfirmation(""); setResetOpen(true); }}>Reset demo database</Button></Panel>
+		{editor?.restaurant && <RestaurantEditor restaurant={editor.restaurant} onClose={async () => { setEditor(null); await refreshSession(); }}/>}{editor && Object.hasOwn(editor, "supplier") && <SupplierEditor supplier={editor.supplier} onClose={() => setEditor(null)}/>}
+		{resetOpen && <Modal title="Reset the shared demo database?" onClose={() => setResetOpen(false)} busy={action.busy}><p>This permanently replaces current demo inventory, recipes, purchases and order history in both plans.</p><Field label="Type RESET to confirm"><input value={confirmation} onChange={event => setConfirmation(event.target.value)}/></Field><Feedback action={action}/><div className="form-actions"><Button variant="secondary" onClick={() => setResetOpen(false)} disabled={action.busy}>Cancel</Button><Button variant="danger" disabled={confirmation !== "RESET" || action.busy} onClick={async () => { if (await action.run(async () => { await api("/settings/reset", "POST", { confirmation }); await refreshSession(); }, "Demo data restored.")) setResetOpen(false); }}>Confirm reset</Button></div></Modal>}
+	</>;
+}
