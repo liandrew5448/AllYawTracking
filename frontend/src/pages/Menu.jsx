@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { api, useAction, useResource } from "../services/api.js";
 import { money, quantityText, recipeUnit } from "../services/format.js";
-import { PageHeading, Panel, Button, Icon, Table, Badge, Field, Modal, Feedback, Empty, Resource, IngredientLines } from "../components/ui.jsx";
+import { PageHeading, Panel, Button, Icon, Table, Badge, Field, Modal, Feedback, Empty, Resource, IngredientLines, MenuImage } from "../components/ui.jsx";
 
 function RecipeEditor({ dish, inventory, onClose }) {
 	const action = useAction();
@@ -25,7 +25,7 @@ export default function Menu({ session }) {
 	const action = useAction();
 	const [editor, setEditor] = useState(null);
 	return <><PageHeading eyebrow="KITCHEN SETUP" title="Menu & recipes" description="Define how much of each ingredient a dish consumes, once." actions={manager && <Button disabled={!inventory.data} onClick={() => setEditor({ dish: null })}><Icon name="plus" size={17}/> New recipe</Button>}/><Feedback action={action}/>
-		<Resource resource={resource}>{dishes => dishes.length ? <div className="card-grid menu-grid">{dishes.map(dish => <Panel key={dish.menuItemId} className="dish-card"><div className="dish-card-top"><span className="dish-icon"><Icon name="menu" size={25}/></span><Badge tone={dish.feasibleServings > 0 ? "good" : "danger"}>{dish.feasibleServings} servings available</Badge></div><h2>{dish.dishName}</h2><p>{dish.description}</p><strong className="price">{money(dish.basePriceCents)}</strong><Table headings={["Ingredient", "Per serving"]}>{dish.recipe.map(ingredient => <tr key={ingredient.inventoryItemId}><td>{ingredient.itemName}</td><td>{quantityText(ingredient.quantityPerServing, recipeUnit(ingredient.displayUnit))}</td></tr>)}</Table>{manager && <div className="row-actions"><Button variant="secondary" disabled={!inventory.data} onClick={() => setEditor({ dish })}>Edit recipe</Button><Button variant="ghost" disabled={action.busy} onClick={() => { if (window.confirm(`Archive ${dish.dishName}?`)) action.run(() => api(`/menu/${dish.menuItemId}`, "DELETE"), "Dish archived."); }}>Archive</Button></div>}</Panel>)}</div> : <Panel><Empty>No dishes configured.</Empty></Panel>}</Resource>
+		<Resource resource={resource}>{dishes => dishes.length ? <div className="card-grid menu-grid">{dishes.map(dish => <Panel key={dish.menuItemId} className="dish-card"><div className="dish-card-top"><span className="dish-icon"><MenuImage name={dish.dishName} size={30}/></span><Badge tone={dish.feasibleServings > 0 ? "good" : "danger"}>{dish.feasibleServings} servings available</Badge></div><h2>{dish.dishName}</h2><p>{dish.description}</p><strong className="price">{money(dish.basePriceCents)}</strong><Table headings={["Ingredient", "Per serving"]}>{dish.recipe.map(ingredient => <tr key={ingredient.inventoryItemId}><td>{ingredient.itemName}</td><td>{quantityText(ingredient.quantityPerServing, recipeUnit(ingredient.displayUnit))}</td></tr>)}</Table>{manager && <div className="row-actions"><Button variant="secondary" disabled={!inventory.data} onClick={() => setEditor({ dish })}>Edit recipe</Button><Button variant="ghost" disabled={action.busy} onClick={() => { if (window.confirm(`Archive ${dish.dishName}?`)) action.run(() => api(`/menu/${dish.menuItemId}`, "DELETE"), "Dish archived."); }}>Archive</Button></div>}</Panel>)}</div> : <Panel><Empty>No dishes configured.</Empty></Panel>}</Resource>
 		{editor && <RecipeEditor dish={editor.dish} inventory={inventory.data} onClose={() => setEditor(null)}/>}
 	</>;
 }

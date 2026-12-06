@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { addDays, localDate, quantityText, prettyDate } from "../services/format.js";
 
 export function Icon({ name, size = 20 }) {
@@ -13,7 +13,7 @@ export function Icon({ name, size = 20 }) {
 		specials: <><path d="m12 2 2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2zM19 2v5M16.5 4.5h5"/></>,
 		settings: <><circle cx="12" cy="12" r="3"/><path d="m10 3-.6 2.5-2 .9L5 5l-2 3 2 1.8v2.5L3 14l2 3 2.4-1.4 2 .9L10 19h4l.6-2.5 2-.9L19 17l2-3-2-1.7V9.8L21 8l-2-3-2.4 1.4-2-.9L14 3z"/></>,
 		alert: <><path d="M12 3 2 20h20zM12 9v5M12 17h.01"/></>,
-		leaf: <><path d="M20 3C11 3 5 7 5 14a7 7 0 0 0 7 7c7 0 10-9 8-18zM3 21l12-12"/></>,
+		leaf: <><path d="M12 2v20" strokeDasharray="2 1.6"/><path d="M3.5 4.2 20.7 14" strokeDasharray="2 1.6"/><path d="M5 15.5 21 2.4" strokeDasharray="2 1.6"/><path d="M8.5 16.6Q12 9.8 15.8 16.2"/><path d="M8.5 16.6C8 19.5 11 20 14 19.4 17 19 19 18 20.5 16.8M18.6 15.9 21 16.7 19.6 19"/></>,
 		logout: <><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></>,
 		chevron: <path d="m9 5 7 7-7 7"/>,
 		collapse: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></>,
@@ -42,6 +42,13 @@ export function Badge({ children, tone = "neutral" }) {
 }
 export function Empty({ children }) {
 	return <div className="empty"><Icon name="leaf" size={26}/><p>{children}</p></div>;
+}
+const menuImageExtensions = ["jpg", "jpeg", "png", "webp"];
+export function MenuImage({ name, size = 30 }) {
+	const [attempt, setAttempt] = useState(0);
+	const slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+	if (attempt >= menuImageExtensions.length) return <Icon name="menu" size={size}/>;
+	return <img className="menu-image" src={`/menu/${slug}.${menuImageExtensions[attempt]}`} alt={name} onError={() => setAttempt(attempt + 1)}/>;
 }
 export function Feedback({ action }) {
 	return <>{action.error && <div className="feedback error" role="alert">{action.error}</div>}{action.message && <div className="feedback success" role="status">{action.message}</div>}</>;

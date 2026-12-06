@@ -14,7 +14,7 @@ export const navigation = [
 	{ path: "/settings", label: "Settings", icon: "settings", managerOnly: true }
 ];
 export function Brand() {
-	return <div className="brand"><span className="brand-mark"><Icon name="leaf" size={23}/></span><span>AllYaw<span className="brand-accent">Tracking</span><small>INVENTORY ASSISTANT</small></span></div>;
+	return <div className="brand"><span className="brand-mark"><Icon name="leaf" size={30}/></span><span>AllYaw<span className="brand-accent">Tracking</span><small>INVENTORY ASSISTANT</small></span></div>;
 }
 export default function Layout({ session, path, navigate, dashboard, logout, children }) {
 	const [collapsed, setCollapsed] = useState(false);
