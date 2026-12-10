@@ -15,6 +15,22 @@ export function addDays(date, days) {
 	return calendarDate.toISOString().slice(0, 10);
 }
 
+// UTC timestamp of local midnight that starts the given restaurant date. Pacific midnight is
+// 07:00 or 08:00 UTC depending on daylight saving time; DST never changes at midnight.
+export function localDayStart(date) {
+	for (const offsetHours of [7, 8]) {
+		const candidate = new Date(`${date}T0${offsetHours}:00:00.000Z`);
+		if (localDate(candidate) === date && localDate(candidate.getTime() - 1) !== date) return candidate.toISOString();
+	}
+	throw new Error(`Cannot determine the start of ${date} in ${restaurantTimezone}.`);
+}
+
+// Movement timestamps are ISO-8601 UTC strings, so a [start, end) range can use the occurredAt index.
+export function sumMovements(database, inventoryItemId, { startTimestamp, endTimestamp = "9999", saleOnly = false }) {
+	return database.prepare(`SELECT COALESCE(SUM(quantityChange), 0) AS total FROM inventoryMovements
+		WHERE inventoryItemId=? AND occurredAt>=? AND occurredAt<?${saleOnly ? " AND movementType='sale'" : ""}`).get(inventoryItemId, startTimestamp, endTimestamp).total;
+}
+
 export function daysBetween(startDate, endDate) {
 	return Math.round((Date.parse(endDate) - Date.parse(startDate)) / 86400000);
 }
@@ -53,8 +69,13 @@ export function dateValue(value, label) {
 	return value;
 }
 
+// Require an ISO date-time with an explicit timezone. Date.parse alone accepts values such as "1"
+// (read as the year 2001) or a local time whose meaning depends on the server's timezone.
+const isoTimestampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+
 export function timestampValue(value) {
-	requireValue(typeof value === "string" && Number.isFinite(Date.parse(value)), "A valid expected arrival date and time is required.");
+	requireValue(typeof value === "string" && isoTimestampPattern.test(value) && Number.isFinite(Date.parse(value)), "A valid expected arrival date and time is required.");
+	dateValue(value.slice(0, 10), "Expected arrival date");
 	return new Date(value).toISOString();
 }
 

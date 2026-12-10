@@ -60,6 +60,8 @@ CREATE TABLE IF NOT EXISTS inventoryMovements (
 	reason TEXT
 );
 CREATE INDEX IF NOT EXISTS movementHistory ON inventoryMovements(inventoryItemId, occurredAt);
+-- Dashboard "recent activity" sorts all movements by time; without this it scans the whole ledger.
+CREATE INDEX IF NOT EXISTS movementTimeline ON inventoryMovements(occurredAt, movementId);
 CREATE TABLE IF NOT EXISTS menuItems (
 	menuItemId INTEGER PRIMARY KEY,
 	dishName TEXT NOT NULL COLLATE NOCASE UNIQUE,

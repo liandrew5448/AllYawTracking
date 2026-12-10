@@ -46,7 +46,7 @@ function BatchForm({ item, batch, onClose }) {
 
 function ItemDetail({ itemId, manager, onClose }) {
 	const resource = useResource(`/inventory/${itemId}`);
-	const forecast = useResource(`/forecasts/${itemId}`);
+	const forecast = useResource(`/forecasts/${itemId}`, { recordPath: `/inventory/${itemId}` });
 	const action = useAction();
 	const [batchEditor, setBatchEditor] = useState(null);
 	return <Modal title={resource.data?.itemName || "Ingredient details"} onClose={onClose}><Resource resource={resource}>{item => <>

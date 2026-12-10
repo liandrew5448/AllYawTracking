@@ -36,15 +36,19 @@ function receiveAll(database, deliveryId, quantityOverrides = {}, discrepancyNot
 	return receiveDelivery(database, deliveryId, { lines, discrepancyNote }, 1);
 }
 
-test("T01: seeded logins use hashed credentials; logout invalidates sessions", testContext => {
+test("T01: seeded logins use hashed credentials; logout invalidates sessions", async testContext => {
 	const database = seededDatabase(testContext);
-	const manager = login(database, { username: "manager", password: "manager123" });
-	const employee = login(database, { username: "employee", password: "employee123" });
+	const pendingLogins = [
+		login(database, { username: "manager", password: "manager123" }),
+		login(database, { username: "employee", password: "employee123" })
+	];
+	assert.equal(database.prepare("SELECT COUNT(*) AS count FROM sessions").get().count, 0, "verification yields before creating sessions");
+	const [manager, employee] = await Promise.all(pendingLogins);
 	assert.equal(manager.user.role, "admin");
 	assert.equal(employee.user.role, "user");
 	assert.equal(sessionUser(database, manager.token).username, "manager");
 	assert.notEqual(database.prepare("SELECT passwordHash FROM users WHERE userId=1").get().passwordHash, "manager123");
-	assert.throws(() => login(database, { username: "manager", password: "wrong" }), { status: 401 });
+	await assert.rejects(login(database, { username: "manager", password: "wrong" }), { status: 401 });
 	logout(database, manager.token);
 	assert.equal(sessionUser(database, manager.token), null);
 	assert.equal(sessionUser(database, employee.token).role, "user");
@@ -213,13 +217,13 @@ test("T17: dashboard alert counts change after sale and restock", testContext =>
 	assert.equal(dashboard(database).metrics.pending, 1);
 });
 
-test("T18/T19: on-disk persistence, ordinary restart and reset preserve plan and sessions", testContext => {
+test("T18/T19: on-disk persistence, ordinary restart and reset preserve plan and sessions", async testContext => {
 	const directory = mkdtempSync(join(tmpdir(), "allyaw-test-"));
 	testContext.after(() => rmSync(directory, { recursive: true, force: true }));
 	const path = join(directory, "demo.sqlite");
 	let database = openDatabase(path);
 	seedDatabase(database);
-	const manager = login(database, { username: "manager", password: "manager123" });
+	const manager = await login(database, { username: "manager", password: "manager123" });
 	sellSandwiches(database);
 	switchPlan(database, "LowYaw");
 	database.close();

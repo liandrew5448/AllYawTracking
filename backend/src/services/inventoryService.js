@@ -1,5 +1,5 @@
 import { transaction } from "../database/database.js";
-import { localDate, addDays, now, baseUnit, toBase, fromBase, textValue, numberValue, integerValue, dateValue, requireValue } from "./utilities.js";
+import { localDate, localDayStart, sumMovements, addDays, now, baseUnit, toBase, fromBase, textValue, numberValue, integerValue, dateValue, requireValue } from "./utilities.js";
 
 export function getItem(database, inventoryItemId) {
 	const item = database.prepare("SELECT * FROM inventoryItems WHERE inventoryItemId=? AND isArchived=0").get(inventoryItemId);
@@ -24,9 +24,10 @@ export function inventorySummary(database, item, date = localDate()) {
 	const nearestExpirationDate = usableBatches.find(batch => batch.effectiveExpirationDate)?.effectiveExpirationDate || null;
 	const expiredQuantity = physicalQuantity - usableQuantity;
 	const expiringQuantity = usableBatches.filter(batch => batch.effectiveExpirationDate && batch.effectiveExpirationDate <= addDays(date, 2)).reduce((total, batch) => total + batch.remainingQuantity, 0);
-	const movements = database.prepare("SELECT quantityChange, occurredAt FROM inventoryMovements WHERE inventoryItemId=?").all(item.inventoryItemId);
-	const todayChange = movements.filter(movement => localDate(movement.occurredAt) === date).reduce((total, movement) => total + movement.quantityChange, 0);
-	const last24HourNet = movements.filter(movement => Date.parse(movement.occurredAt) >= Date.now() - 86400000).reduce((total, movement) => total + movement.quantityChange, 0);
+	// Indexed SQL sums over exact local-day / 24-hour windows. Loading the item's whole movement
+	// history here made every poll slower as sales accumulated (see TEST_STATUS.md).
+	const todayChange = sumMovements(database, item.inventoryItemId, { startTimestamp: localDayStart(date), endTimestamp: localDayStart(addDays(date, 1)) });
+	const last24HourNet = sumMovements(database, item.inventoryItemId, { startTimestamp: new Date(Date.now() - 86400000).toISOString() });
 	return { ...item, batches, physicalQuantity, usableQuantity, expiredQuantity, expiringQuantity, nearestExpirationDate, openingQuantity: physicalQuantity - todayChange, last24HourNet, lowStock: usableQuantity <= item.lowStockThreshold };
 }
 
@@ -36,10 +37,12 @@ export function listInventory(database) {
 
 export function recordMovement(database, { inventoryItemId, batchId = null, movementType, quantityChange, actorUserId = null, reference = null, reason = null, occurredAt = now() }) {
 	database.prepare(`INSERT INTO inventoryMovements(inventoryItemId,batchId,movementType,quantityChange,occurredAt,actorUserId,reference,reason)
-		VALUES (?,?,?,?,?,?,?,?)`).run(inventoryItemId, batchId, movementType, quantityChange, occurredAt, actorUserId, reference, reason);
+		VALUES (?,?,?,?,?,?,?,?)`).run(inventoryItemId, batchId, movementType, quantityChange, new Date(occurredAt).toISOString(), actorUserId, reference, reason);
 }
 
-export function expirationDetails(item, input, receivedDate = localDate()) {
+// Shelf-life defaults only prefill new receipts. Corrections to an existing batch must state
+// explicit dates, otherwise a default counted from today could extend a known cutoff (Section 4.2).
+export function expirationDetails(item, input, receivedDate = localDate(), allowDefaults = true) {
 	const expirationMethod = input.expirationMethod || (item.isPerishable ? "range" : "none");
 	if (expirationMethod === "none") {
 		requireValue(!item.isPerishable, "Perishable ingredients require an expiration date or range.");
@@ -50,6 +53,7 @@ export function expirationDetails(item, input, receivedDate = localDate()) {
 		return { expirationMethod, earliestExpirationDate: date, latestExpirationDate: date, effectiveExpirationDate: date };
 	}
 	requireValue(expirationMethod === "range", "Choose a valid expiration method.");
+	if (!allowDefaults) requireValue(input.earliestExpirationDate && input.latestExpirationDate, "Enter both estimated expiration dates when correcting a batch.");
 	const earliestExpirationDate = dateValue(input.earliestExpirationDate || (item.defaultShelfLifeMinDays !== null ? addDays(receivedDate, item.defaultShelfLifeMinDays) : null), "Earliest expiration date");
 	const latestExpirationDate = dateValue(input.latestExpirationDate || (item.defaultShelfLifeMaxDays !== null ? addDays(receivedDate, item.defaultShelfLifeMaxDays) : null), "Latest expiration date");
 	requireValue(earliestExpirationDate <= latestExpirationDate, "Earliest expiration cannot follow latest expiration.");
@@ -80,8 +84,9 @@ function itemFields(database, input, existingItem = null) {
 	const minDays = input.defaultShelfLifeMinDays === "" || input.defaultShelfLifeMinDays == null ? null : integerValue(input.defaultShelfLifeMinDays, "Minimum shelf life");
 	const maxDays = input.defaultShelfLifeMaxDays === "" || input.defaultShelfLifeMaxDays == null ? null : integerValue(input.defaultShelfLifeMaxDays, "Maximum shelf life");
 	requireValue((minDays === null && maxDays === null) || (minDays !== null && maxDays !== null && minDays <= maxDays && maxDays <= 3650), "Enter both valid shelf-life limits in ascending order (up to 3650 days).");
-	const duplicate = database.prepare("SELECT inventoryItemId FROM inventoryItems WHERE itemName=? COLLATE NOCASE").get(itemName);
-	requireValue(!duplicate || duplicate.inventoryItemId === existingItem?.inventoryItemId, "An ingredient with that name already exists.");
+	const duplicate = database.prepare("SELECT inventoryItemId,isArchived FROM inventoryItems WHERE itemName=? COLLATE NOCASE").get(itemName);
+	// Archived ingredients keep their names for history, so the name stays reserved.
+	requireValue(!duplicate || duplicate.inventoryItemId === existingItem?.inventoryItemId, duplicate?.isArchived ? "An archived ingredient already uses that name. Choose a different name." : "An ingredient with that name already exists.");
 	const isPerishable = input.isPerishable ? 1 : 0;
 	if (existingItem && isPerishable && !existingItem.isPerishable) requireValue(!listBatches(database, existingItem.inventoryItemId).some(batch => !batch.effectiveExpirationDate), "Set expiration dates on existing batches first.");
 	return [itemName, category, displayUnit, isPerishable, lowStockThreshold, targetStockQuantity, supplierId, minDays, maxDays];
@@ -122,7 +127,7 @@ export function adjustBatch(database, inventoryItemId, batchId, input, actorUser
 		const reason = textValue(input.reason, "Adjustment reason");
 		const quantity = toBase(input.quantity, input.unit || item.displayUnit, item.displayUnit, "Actual remaining quantity");
 		if (input.movementType === "waste") requireValue(quantity <= batch.remainingQuantity, "Waste cannot increase stock.");
-		const expiration = input.expirationMethod ? expirationDetails(item, input) : batch;
+		const expiration = input.expirationMethod ? expirationDetails(item, input, localDate(batch.receivedAt), false) : batch;
 		database.prepare(`UPDATE inventoryBatches SET remainingQuantity=?,expirationMethod=?,earliestExpirationDate=?,latestExpirationDate=?,effectiveExpirationDate=? WHERE batchId=?`).run(quantity, expiration.expirationMethod, expiration.earliestExpirationDate, expiration.latestExpirationDate, expiration.effectiveExpirationDate, batchId);
 		recordMovement(database, { inventoryItemId, batchId, movementType: input.movementType === "waste" ? "waste" : "adjustment", quantityChange: quantity - batch.remainingQuantity, actorUserId, reason });
 		return inventorySummary(database, item);
