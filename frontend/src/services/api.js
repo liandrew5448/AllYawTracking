@@ -14,12 +14,14 @@ export async function api(path, method = "GET", body = {}) {
 		error.status = response.status;
 		throw error;
 	}
-	if (method !== "GET") window.dispatchEvent(new Event("ayt-refresh"));
+	if (method !== "GET" && path !== "/auth/logout") {
+		window.dispatchEvent(new CustomEvent("ayt-refresh", { detail: { path, method } }));
+	}
 	return result;
 }
 
 // Poll live records without replacing any draft form state held by page components.
-export function useResource(path, interval = 5000) {
+export function useResource(path, { interval = 5000, recordPath = path } = {}) {
 	const [state, setState] = useState({ path, data: null, error: "", loading: true });
 	useEffect(() => {
 		let active = true;
@@ -36,15 +38,20 @@ export function useResource(path, interval = 5000) {
 				pending = false;
 			}
 		}
+		function refresh(event) {
+			// A deleting view closes on success. Refresh the surrounding lists without fetching the deleted record.
+			if (event.detail?.method === "DELETE" && event.detail.path === recordPath) return;
+			load();
+		}
 		load();
 		const timer = interval ? setInterval(load, interval) : null;
-		window.addEventListener("ayt-refresh", load);
+		window.addEventListener("ayt-refresh", refresh);
 		return () => {
 			active = false;
 			if (timer) clearInterval(timer);
-			window.removeEventListener("ayt-refresh", load);
+			window.removeEventListener("ayt-refresh", refresh);
 		};
-	}, [path, interval]);
+	}, [path, interval, recordPath]);
 	return state.path === path ? state : { data: null, error: "", loading: true };
 }
 

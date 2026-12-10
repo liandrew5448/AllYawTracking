@@ -1,21 +1,22 @@
 // Brandon's module: seven completed days of demand, FEFO and predicted waste.
-import { addDays, daysBetween, localDate } from "./utilities.js";
+import { addDays, daysBetween, localDate, localDayStart, sumMovements } from "./utilities.js";
 import { getItem, inventorySummary, isUsable } from "./inventoryService.js";
 
 export const predictionHorizons = [1, 2, 3, 7, 15, 30];
 
 export function usageHistory(database, item, date = localDate()) {
-	const movements = database.prepare("SELECT quantityChange,occurredAt FROM inventoryMovements WHERE inventoryItemId=? AND movementType='sale'").all(item.inventoryItemId);
+	// One indexed SQL sum per completed local day, instead of loading and rescanning the item's
+	// whole sales history for each of the seven days.
 	const dailyUsage = [];
 	for (let daysAgo = 7; daysAgo >= 1; daysAgo--) {
 		const usageDate = addDays(date, -daysAgo);
 		if (usageDate < item.historyStartDate) continue;
-		const consumedQuantity = movements.filter(movement => localDate(movement.occurredAt) === usageDate).reduce((total, movement) => total - movement.quantityChange, 0);
+		const consumedQuantity = 0 - sumMovements(database, item.inventoryItemId, { startTimestamp: localDayStart(usageDate), endTimestamp: localDayStart(addDays(usageDate, 1)), saleOnly: true });
 		dailyUsage.push({ date: usageDate, consumedQuantity });
 	}
 	const observedDays = dailyUsage.length;
 	const averageDailyUsage = observedDays ? dailyUsage.reduce((total, day) => total + day.consumedQuantity, 0) / observedDays : null;
-	const last24HourUsage = movements.filter(movement => Date.parse(movement.occurredAt) >= Date.now() - 86400000).reduce((total, movement) => total - movement.quantityChange, 0);
+	const last24HourUsage = 0 - sumMovements(database, item.inventoryItemId, { startTimestamp: new Date(Date.now() - 86400000).toISOString(), saleOnly: true });
 	return { dailyUsage, observedDays, averageDailyUsage, last24HourUsage };
 }
 

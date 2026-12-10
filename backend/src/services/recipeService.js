@@ -26,8 +26,9 @@ export function saveRecipe(database, input, menuItemId = null) {
 			requireValue(quantityPerServing > 0, "Recipe quantity must be positive.");
 			return { inventoryItemId: item.inventoryItemId, quantityPerServing };
 		});
-		const duplicate = database.prepare("SELECT menuItemId FROM menuItems WHERE dishName=? COLLATE NOCASE").get(dishName);
-		requireValue(!duplicate || duplicate.menuItemId === menuItemId, "A dish with this name already exists.");
+		const duplicate = database.prepare("SELECT menuItemId,isArchived FROM menuItems WHERE dishName=? COLLATE NOCASE").get(dishName);
+		// Archived dishes keep their names for order history, so the name stays reserved.
+		requireValue(!duplicate || duplicate.menuItemId === menuItemId, duplicate?.isArchived ? "An archived dish already uses that name. Choose a different name." : "A dish with this name already exists.");
 		if (menuItemId) {
 			requireValue(database.prepare("SELECT 1 FROM menuItems WHERE menuItemId=? AND isArchived=0").get(menuItemId), "Dish not found.", 404);
 			database.prepare("UPDATE menuItems SET dishName=?,description=?,basePriceCents=? WHERE menuItemId=?").run(dishName, description, basePriceCents, menuItemId);

@@ -35,10 +35,14 @@ export function createApp(database, { demoMode = true } = {}) {
 	const api = express.Router();
 	const sessionCookieOptions = { httpOnly: true, sameSite: "strict", path: "/", maxAge: 12 * 3600000 };
 	api.get("/health", (request, response) => response.json({ status: "ok" }));
-	api.post("/auth/login", (request, response) => {
-		const result = login(database, request.body || {});
-		response.cookie("aytSession", result.token, sessionCookieOptions);
-		response.json({ user: result.user, ...getSettings(database), demoMode });
+	api.post("/auth/login", async (request, response, next) => {
+		try {
+			const result = await login(database, request.body || {});
+			response.cookie("aytSession", result.token, sessionCookieOptions);
+			response.json({ user: result.user, ...getSettings(database), demoMode });
+		} catch (error) {
+			next(error);
+		}
 	});
 	api.use(requireAuthentication(database));
 	api.post("/auth/logout", (request, response) => {
@@ -86,12 +90,20 @@ export function createApp(database, { demoMode = true } = {}) {
 	read("/purchase-orders", () => { reconcileRestocks(database); return listPurchases(database); });
 	mutate("post", "/purchase-orders/manual", request => recordManualOrder(database, request.body, request.user.userId));
 	mutate("post", "/purchase-orders/regenerate", () => { requireHighYaw(database); reconcileRestocks(database, true); });
-	mutate("put", "/purchase-orders/:id", request => editDraft(database, identifier(request), request.body));
+	mutate("put", "/purchase-orders/:id", request => {
+		requireHighYaw(database);
+		return editDraft(database, identifier(request), request.body);
+	});
 	mutate("post", "/purchase-orders/:id/approve", request => {
+		// Plan restrictions are checked before input validation so LowYaw always receives 403 (T03).
+		requireHighYaw(database);
 		requireValue(typeof request.body.revision === "string", "Review the latest purchase request before approving.");
 		return approveDraft(database, identifier(request), request.user.userId, request.body.revision);
 	});
-	mutate("post", "/purchase-orders/:id/cancel", request => cancelDraft(database, identifier(request)));
+	mutate("post", "/purchase-orders/:id/cancel", request => {
+		requireHighYaw(database);
+		cancelDraft(database, identifier(request));
+	});
 	read("/deliveries", () => listDeliveries(database));
 	mutate("post", "/deliveries/:id/receive", request => receiveDelivery(database, identifier(request), request.body, request.user.userId));
 	read("/specials", () => {
@@ -99,7 +111,10 @@ export function createApp(database, { demoMode = true } = {}) {
 		const active = listMenu(database).filter(dish => dish.activeSpecialId);
 		return { recommendations, active };
 	});
-	mutate("post", "/specials/activate", request => activateSpecial(database, integerValue(request.body.menuItemId, "Dish ID", 1), request.user.userId));
+	mutate("post", "/specials/activate", request => {
+		requireHighYaw(database);
+		return activateSpecial(database, integerValue(request.body.menuItemId, "Dish ID", 1), request.user.userId);
+	});
 	mutate("post", "/specials/:id/deactivate", request => { requireHighYaw(database); deactivateSpecial(database, identifier(request)); });
 	read("/settings", () => getSettings(database));
 	mutate("put", "/settings/restaurant", request => saveRestaurant(database, request.body));

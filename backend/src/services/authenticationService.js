@@ -1,25 +1,28 @@
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
+import { randomBytes, scrypt, scryptSync, timingSafeEqual, createHash } from "node:crypto";
+import { promisify } from "node:util";
 import { now, requireValue } from "./utilities.js";
+
+const deriveKey = promisify(scrypt);
 
 export function hashPassword(password) {
 	const salt = randomBytes(16).toString("hex");
 	return `${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
 }
 
-function verifyPassword(password, passwordHash) {
+async function verifyPassword(password, passwordHash) {
 	const [salt, storedHash] = passwordHash.split(":");
-	return timingSafeEqual(Buffer.from(storedHash, "hex"), scryptSync(password, salt, 64));
+	return timingSafeEqual(Buffer.from(storedHash, "hex"), await deriveKey(password, salt, 64));
 }
 
 function hashToken(token) {
 	return createHash("sha256").update(token).digest("hex");
 }
 
-export function login(database, credentials) {
+export async function login(database, credentials) {
 	const { username, password } = credentials;
 	requireValue(typeof username === "string" && typeof password === "string" && password.length <= 256, "Invalid username or password.", 401);
 	const user = database.prepare("SELECT * FROM users WHERE username=?").get(username.trim());
-	requireValue(user && verifyPassword(password, user.passwordHash), "Invalid username or password.", 401);
+	requireValue(user && await verifyPassword(password, user.passwordHash), "Invalid username or password.", 401);
 	const token = randomBytes(32).toString("hex");
 	const expiresAt = new Date(Date.now() + 12 * 3600000).toISOString();
 	database.prepare("DELETE FROM sessions WHERE expiresAt <= ?").run(now());

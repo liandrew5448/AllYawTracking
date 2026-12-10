@@ -3,6 +3,14 @@ import { api, useResource, useAction } from "../services/api.js";
 import { money, prettyTime } from "../services/format.js";
 import { PageHeading, Panel, Button, Icon, Badge, Empty, Resource, Feedback, Table, MenuImage } from "../components/ui.jsx";
 
+// crypto.randomUUID only exists in secure contexts (HTTPS or localhost). A tablet opening the
+// demo over a LAN address (http://192.168.x.x) would otherwise fail on every order.
+function newEventId() {
+	if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+	const randomBytes = crypto.getRandomValues(new Uint8Array(16));
+	return `pos-${Array.from(randomBytes, byteValue => byteValue.toString(16).padStart(2, "0")).join("")}`;
+}
+
 export default function POS() {
 	const menu = useResource("/menu");
 	const history = useResource("/customer-orders");
@@ -16,7 +24,7 @@ export default function POS() {
 	}
 	async function submit(dishes) {
 		const lines = dishes.filter(dish => cart[dish.menuItemId] > 0).map(dish => ({ menuItemId: dish.menuItemId, servingQuantity: cart[dish.menuItemId] }));
-		if (!eventId.current) eventId.current = crypto.randomUUID();
+		if (!eventId.current) eventId.current = newEventId();
 		if (await action.run(async () => setLastOrder(await api("/customer-orders", "POST", { externalOrderId: eventId.current, lines })), "Order recorded. Ingredients deducted automatically.")) {
 			setCart({});
 			eventId.current = null;
