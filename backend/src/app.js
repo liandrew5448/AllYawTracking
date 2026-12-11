@@ -6,7 +6,7 @@ import { listMenu, saveRecipe, archiveRecipe } from "./services/recipeService.js
 import { submitCustomerOrder, listCustomerOrders } from "./services/customerOrderService.js";
 import { forecastItem } from "./services/predictionService.js";
 import { recommendedRestocks, reconcileRestocks, listPurchases, editDraft, cancelDraft, approveDraft, recordManualOrder, listDeliveries, receiveDelivery, switchPlan, requireHighYaw } from "./services/purchaseOrderService.js";
-import { specialRecommendations, activateSpecial, deactivateSpecial, refreshSpecials } from "./services/recommendationService.js";
+import { specialRecommendations, activateSpecial, activateCustomSpecial, deactivateSpecial, refreshSpecials } from "./services/recommendationService.js";
 import { getSettings, saveRestaurant, saveSupplier } from "./services/settingsService.js";
 import { dashboard } from "./services/dashboardService.js";
 import { seedDatabase } from "./database/seed.js";
@@ -67,10 +67,11 @@ export function createApp(database, { demoMode = true } = {}) {
 			const result = await generateAIResponse({ prompt, contextData });
 			return res.status(200).json(result);
 		} catch (error) {
-			console.error("AI Service Error:", error);
-			return res.status(500).json({
-			error: "Failed to generate AI response.",
-			details: error.message,
+			const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500;
+			if (status === 500) console.error("AI Service Error:", error);
+			return res.status(status).json({
+				error: status === 500 ? "Failed to generate AI response." : error.message,
+				details: error.message,
 			});
 		}
 	});
@@ -151,6 +152,12 @@ export function createApp(database, { demoMode = true } = {}) {
 		requireHighYaw(database);
 		return activateSpecial(database, integerValue(request.body.menuItemId, "Dish ID", 1), request.user.userId);
 	});
+
+	mutate("post", "/specials/activate-custom", request => {
+		requireHighYaw(database);
+		return activateCustomSpecial(database, request.body, request.user.userId);
+	});
+	
 	mutate("post", "/specials/:id/deactivate", request => { requireHighYaw(database); deactivateSpecial(database, identifier(request)); });
 	read("/settings", () => getSettings(database));
 	mutate("put", "/settings/restaurant", request => saveRestaurant(database, request.body));
