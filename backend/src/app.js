@@ -13,6 +13,9 @@ import { seedDatabase } from "./database/seed.js";
 import { transaction } from "./database/database.js";
 import { integerValue, requireValue } from "./services/utilities.js";
 
+//for AI, currently testing
+import { generateAIResponse } from "./services/aiService.js";
+
 export function reconcileState(database) {
 	reconcileRestocks(database);
 	refreshSpecials(database);
@@ -51,6 +54,27 @@ export function createApp(database, { demoMode = true } = {}) {
 		response.json({ success: true });
 	});
 	api.get("/auth/session", (request, response) => response.json({ user: request.user, ...getSettings(database), demoMode }));
+
+
+	app.post("/api/ai/chat", async (req, res) => {
+  		try {
+    		const { prompt, contextData } = req.body;
+
+    		if (!prompt || typeof prompt !== "string") {
+      			return res.status(400).json({ error: "A valid 'prompt' string is required." });
+    		}
+
+			const result = await generateAIResponse({ prompt, contextData });
+			return res.status(200).json(result);
+		} catch (error) {
+			console.error("AI Service Error:", error);
+			return res.status(500).json({
+			error: "Failed to generate AI response.",
+			details: error.message,
+			});
+		}
+	});
+
 
 	// Handlers are synchronous because SQLite transactions are synchronous. The wrapper
 	// centralizes result formatting and state reconciliation after successful writes.
