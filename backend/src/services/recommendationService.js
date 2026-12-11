@@ -1,8 +1,8 @@
 import { currentPlan, requireHighYaw } from "./purchaseOrderService.js";
-import { listMenu } from "./recipeService.js";
+import { listMenu, saveRecipe } from "./recipeService.js";
 import { forecastItem } from "./predictionService.js";
-import { listInventory, isUsable } from "./inventoryService.js";
-import { localDate, daysBetween, now, requireValue } from "./utilities.js";
+import { listInventory, listBatches, isUsable } from "./inventoryService.js";
+import { localDate, daysBetween, now, requireValue, fail } from "./utilities.js";
 import { transaction } from "../database/database.js";
 
 export function deactivateSpecial(database, specialId, reason = "Manager deactivated") {
@@ -48,12 +48,74 @@ export function specialRecommendations(database) {
 }
 
 export function activateSpecial(database, menuItemId, actorUserId) {
+	requireHighYaw(database);
+	refreshSpecials(database);
+	const date = localDate();
 	const recommendation = specialRecommendations(database).find(dish => dish.menuItemId === menuItemId);
-	requireValue(recommendation, "This dish is no longer eligible for a special.", 409);
-	if (recommendation.activeSpecialId) return { specialId: recommendation.activeSpecialId };
+	const dish = recommendation || listMenu(database).find(item => item.menuItemId === menuItemId);
+	requireValue(dish && dish.feasibleServings >= 1, "This dish does not have enough usable stock for a special.", 409);
+	if (dish.activeSpecialId) return { specialId: dish.activeSpecialId };
+
+	// Link either the rule-based risk batches or all currently usable batches for the dish's ingredients
+	const batchIds = recommendation
+		? [...new Set(recommendation.riskIngredients.map(i => i.batchId))]
+		: [...new Set(
+			dish.recipe.flatMap(ingredient =>
+				listBatches(database, ingredient.inventoryItemId)
+					.filter(batch => isUsable(batch, date))
+					.map(batch => batch.batchId)
+			)
+		)];
+
+	requireValue(batchIds.length > 0, "No usable ingredient batches are available for this special.", 409);
+
 	return transaction(database, () => {
-		const specialId = Number(database.prepare("INSERT INTO dailySpecials(menuItemId,status,activatedAt,activatedBy,businessDate) VALUES (?,'active',?,?,?)").run(menuItemId, now(), actorUserId, localDate()).lastInsertRowid);
-		for (const ingredient of recommendation.riskIngredients) database.prepare("INSERT INTO specialBatches VALUES (?,?)").run(specialId, ingredient.batchId);
+		const specialId = Number(database.prepare("INSERT INTO dailySpecials(menuItemId,status,activatedAt,activatedBy,businessDate) VALUES (?,'active',?,?,?)").run(menuItemId, now(), actorUserId, date).lastInsertRowid);
+		for (const batchId of batchIds) database.prepare("INSERT INTO specialBatches VALUES (?,?)").run(specialId, batchId);
 		return { specialId };
 	});
+}
+
+export function activateCustomSpecial(database, { dishName, description, basePriceCents, ingredients }, userId) {
+	if (!dishName || typeof dishName !== "string" || !dishName.trim()) {
+		fail("Dish name is required.");
+	}
+	if (!Array.isArray(ingredients) || !ingredients.length) {
+		fail("At least one valid inventory ingredient is required to activate a custom special.");
+	}
+
+	const merged = new Map();
+	for (const ing of ingredients) {
+		const id = Number(ing.inventoryItemId);
+		const qty = Number(ing.quantityPerServing);
+		if (!id || !(qty > 0)) continue;
+		const existing = merged.get(id);
+		merged.set(id, {
+			inventoryItemId: id,
+			quantity: (existing?.quantity || 0) + qty,
+			unit: ing.unit || existing?.unit,
+		});
+	}
+
+	if (merged.size === 0) {
+		fail("At least one valid ingredient quantity is required.");
+	}
+
+	const existingDish = database
+		.prepare("SELECT menuItemId FROM menuItems WHERE dishName = ? COLLATE NOCASE")
+		.get(dishName.trim());
+
+	let menuItemId = existingDish?.menuItemId;
+
+	if (!menuItemId) {
+		const created = saveRecipe(database, {
+			dishName: dishName.trim(),
+			description: description || "AI-recommended chef daily special.",
+			basePriceCents: Math.round(Number(basePriceCents) || 1200),
+			recipe: [...merged.values()],
+		});
+		menuItemId = created.menuItemId;
+	}
+
+	return activateSpecial(database, menuItemId, userId);
 }

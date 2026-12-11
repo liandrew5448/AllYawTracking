@@ -6,12 +6,15 @@ import { listMenu, saveRecipe, archiveRecipe } from "./services/recipeService.js
 import { submitCustomerOrder, listCustomerOrders } from "./services/customerOrderService.js";
 import { forecastItem } from "./services/predictionService.js";
 import { recommendedRestocks, reconcileRestocks, listPurchases, editDraft, cancelDraft, approveDraft, recordManualOrder, listDeliveries, receiveDelivery, switchPlan, requireHighYaw } from "./services/purchaseOrderService.js";
-import { specialRecommendations, activateSpecial, deactivateSpecial, refreshSpecials } from "./services/recommendationService.js";
+import { specialRecommendations, activateSpecial, activateCustomSpecial, deactivateSpecial, refreshSpecials } from "./services/recommendationService.js";
 import { getSettings, saveRestaurant, saveSupplier } from "./services/settingsService.js";
 import { dashboard } from "./services/dashboardService.js";
 import { seedDatabase } from "./database/seed.js";
 import { transaction } from "./database/database.js";
 import { integerValue, requireValue } from "./services/utilities.js";
+
+//for AI, currently testing
+import { generateAIResponse, generateAIDailySpecials } from "./services/aiService.js";
 
 export function reconcileState(database) {
 	reconcileRestocks(database);
@@ -51,6 +54,28 @@ export function createApp(database, { demoMode = true } = {}) {
 		response.json({ success: true });
 	});
 	api.get("/auth/session", (request, response) => response.json({ user: request.user, ...getSettings(database), demoMode }));
+
+
+	app.post("/api/ai/chat", async (req, res) => {
+  		try {
+    		const { prompt, contextData } = req.body;
+
+    		if (!prompt || typeof prompt !== "string") {
+      			return res.status(400).json({ error: "A valid 'prompt' string is required." });
+    		}
+
+			const result = await generateAIResponse({ prompt, contextData });
+			return res.status(200).json(result);
+		} catch (error) {
+			const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500;
+			if (status === 500) console.error("AI Service Error:", error);
+			return res.status(status).json({
+				error: status === 500 ? "Failed to generate AI response." : error.message,
+				details: error.message,
+			});
+		}
+	});
+
 
 	// Handlers are synchronous because SQLite transactions are synchronous. The wrapper
 	// centralizes result formatting and state reconciliation after successful writes.
@@ -111,10 +136,28 @@ export function createApp(database, { demoMode = true } = {}) {
 		const active = listMenu(database).filter(dish => dish.activeSpecialId);
 		return { recommendations, active };
 	});
+
+	api.get("/specials/ai-recommendations", async (request, response, next) => {
+		try {
+			const daysThreshold = request.query.days ? integerValue(request.query.days, "Days threshold", 1) : 3;
+			const count = request.query.count ? integerValue(request.query.count, "Count", 1) : 3;
+			const result = await generateAIDailySpecials(database, { daysThreshold, count });
+			response.json(result);
+		} catch (error) {
+			next(error);
+		}
+	});
+
 	mutate("post", "/specials/activate", request => {
 		requireHighYaw(database);
 		return activateSpecial(database, integerValue(request.body.menuItemId, "Dish ID", 1), request.user.userId);
 	});
+
+	mutate("post", "/specials/activate-custom", request => {
+		requireHighYaw(database);
+		return activateCustomSpecial(database, request.body, request.user.userId);
+	});
+	
 	mutate("post", "/specials/:id/deactivate", request => { requireHighYaw(database); deactivateSpecial(database, identifier(request)); });
 	read("/settings", () => getSettings(database));
 	mutate("put", "/settings/restaurant", request => saveRestaurant(database, request.body));
