@@ -14,7 +14,7 @@ import { transaction } from "./database/database.js";
 import { integerValue, requireValue } from "./services/utilities.js";
 
 //for AI, currently testing
-import { generateAIResponse } from "./services/aiService.js";
+import { generateAIResponse, generateAIDailySpecials } from "./services/aiService.js";
 
 export function reconcileState(database) {
 	reconcileRestocks(database);
@@ -135,6 +135,18 @@ export function createApp(database, { demoMode = true } = {}) {
 		const active = listMenu(database).filter(dish => dish.activeSpecialId);
 		return { recommendations, active };
 	});
+
+	api.get("/specials/ai-recommendations", async (request, response, next) => {
+		try {
+			const daysThreshold = request.query.days ? integerValue(request.query.days, "Days threshold", 1) : 3;
+			const count = request.query.count ? integerValue(request.query.count, "Count", 1) : 3;
+			const result = await generateAIDailySpecials(database, { daysThreshold, count });
+			response.json(result);
+		} catch (error) {
+			next(error);
+		}
+	});
+
 	mutate("post", "/specials/activate", request => {
 		requireHighYaw(database);
 		return activateSpecial(database, integerValue(request.body.menuItemId, "Dish ID", 1), request.user.userId);
