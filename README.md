@@ -6,9 +6,39 @@ A local classroom MVP for independent restaurant inventory management. React + V
 
 ## Getting started (Mac, Windows or Linux)
 
+## Gemini AI Setup
+
+AllYawTracking uses Google's Gemini AI to generate daily special 
+recommendations based on available inventory, expiring ingredients, 
+and the restaurant's existing menu.
+
+### 1. Obtain a Gemini API Key
+
+1. Visit [Google AI Studio](https://aistudio.google.com/apikey).
+2. Sign in with your Google account.
+3. Create or select a Google Cloud project.
+4. Generate and copy your API key.
+
+### 2. Configure Environment Variables
+
+Create a `.env` file inside the `backend` directory.
+
+Add the following environment variables:
+
+```env
+GEMINI_API_KEY=your_api_key_here
+MOCK_AI=false
+```
+
+Replace `your_api_key_here` with your Gemini API key.
+
+Do not commit or share your `.env` file, as it contains sensitive 
+credentials.
+
 Use Node.js 22.13 or later (Node 22 LTS recommended) with npm. Check `node -v` first. From the extracted project folder containing `package.json`:
 
 ```bash
+To run:
 npm install
 npm run dev
 ```
